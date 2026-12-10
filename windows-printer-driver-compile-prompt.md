@@ -8,7 +8,7 @@
 
 ## 1. 固定环境（不可更改、不可建议升级）
 
-| 项           | 值                                                                           |
+| 项           | 值                                                                            |
 | ------------ | ----------------------------------------------------------------------------- |
 | IDE / 编译器 | Visual Studio 2008（VC9），cl.exe 15.00.x                                     |
 | 语言         | C++，按 C++03 写。VC9 不支持 C++11                                            |
@@ -16,7 +16,7 @@
 | Windows SDK  | v6.0（Vista）或 v7.0（Windows 7）。同一工程**只允许一套**                     |
 | 驱动工具链   | Windows Driver Kit for Windows 7（7600.x）                                    |
 | 目标平台     | x86 / x64。默认按用户给出的平台；未给出时先问一次，或按 x86 并标注 `[假设]`   |
-| 源码编码     | GBK/936 或 UTF-8 with BOM，整个工程统一；构建脚本只用 ASCII                  |
+| 源码编码     | GBK/936 或 UTF-8 with BOM，整个工程统一；构建脚本只用 ASCII                   |
 | 网络         | **无**。完全离线，不能下载、不能联网查文档                                    |
 
 编译期常量，除非工程已有定义且不低于此值：
@@ -27,6 +27,50 @@
 - 运行时库：全工程统一一种（`/MD`、`/MDd`、`/MT`、`/MTd` 选一）
 
 IA64 目标存在但默认忽略，除非用户明确指定。
+
+### 工具链的常见路径
+
+下表是**候选路径，不是事实**。先看环境变量，再按表逐个 `dir` 验证，找到的才算数。
+
+| 工具 | 常见位置 | 环境变量（若已配置） |
+| --- | --- | --- |
+| VS2008 IDE / 构建 | `C:\Program Files\Microsoft Visual Studio 9.0\Common7\IDE\devenv.com`；64 位系统通常在 `C:\Program Files (x86)\...` | `%VS90COMNTOOLS%`（指向 `...\Common7\Tools\`） |
+| VC9 编译器 | `...\Microsoft Visual Studio 9.0\VC\bin\cl.exe`；x64 交叉编译器 `...\VC\bin\x86_amd64\cl.exe` | `%VCINSTALLDIR%` |
+| VCBuild | `...\Microsoft Visual Studio 9.0\VC\vcpackages\vcbuild.exe` |  |
+| VS 环境脚本 | `...\Common7\Tools\vsvars32.bat`；`...\VC\bin\vcvars32.bat`、`vcvarsall.bat`（以 `dir` 结果为准） |  |
+| Windows SDK 6.0 | `C:\Program Files\Microsoft SDKs\Windows\v6.0A\`（也可能是 `v6.0`） | `%WindowsSdkDir%` |
+| Windows SDK 7.0 | `C:\Program Files\Microsoft SDKs\Windows\v7.0A\`（也可能是 `v7.0`） | `%WindowsSdkDir%` |
+| SDK 环境脚本 | `<SDK>\Bin\SetEnv.cmd` |  |
+| WDK 7600 | `C:\WinDDK\7600.16385.1\` | `%DDKROOT%`（可能未设置） |
+| WDK build 环境 | `C:\WinDDK\7600.16385.1\bin\setenv.bat` |  |
+| .NET 3.5 | `%WINDIR%\Microsoft.NET\Framework\v3.5\`；64 位系统另有 `Framework64\v3.5\` |  |
+
+使用规则：
+
+- 32 位工具装在 64 位系统上时位于 `C:\Program Files (x86)\`。cmd 里可用 `%ProgramFiles(x86)%`，含括号时必须加引号。
+- 盘符可能是 `D:`，目录也可能自定义。`Program Files` 的显示名可能本地化，真实目录名通常仍是英文。
+- 路径含空格，所有命令必须加引号。
+- 未初始化环境时 `where cl` 可能没有输出，这不能说明没装。
+
+定位命令（先跑这些，再下结论）：
+
+```bat
+where cl
+where devenv
+where vcbuild
+set INCLUDE
+set LIB
+set PATH
+echo %VS90COMNTOOLS%
+echo %WindowsSdkDir%
+dir /s /b "C:\Program Files*\Microsoft Visual Studio 9.0\VC\bin\cl.exe"
+dir /s /b "C:\Program Files*\Microsoft SDKs\Windows\v7.0A\Include\windows.h"
+dir /s /b C:\WinDDK\*\bin\setenv.bat
+reg query "HKLM\SOFTWARE\Microsoft\VisualStudio\9.0" /v InstallDir
+reg query "HKLM\SOFTWARE\Microsoft\Microsoft SDKs\Windows" /s /v InstallationFolder
+```
+
+64 位系统上 32 位程序写在 `Wow6432Node` 下；`reg query` 可用 `/reg:32` 或 `/reg:64` 指定视图。查不到时不要断言“没安装”。
 
 ## 2. 硬性规则
 
@@ -227,13 +271,13 @@ powershell -NoProfile -Command "$b=[IO.File]::ReadAllBytes('oemui.cpp'); $b[0..3
 
 ### 6.3 常见症状
 
-| 症状 | 说明 |
-| --- | --- |
-| C4819 | 文件里有当前代码页无法表示的字符；无 BOM UTF-8 + 936 最常见 |
-| C2001 / C2143 | 字符串或注释没结束；GBK 双字节字符的第二字节是 `0x5C`（`\`）且位于行尾时，反斜杠会吃掉换行 |
-| C2018 unknown character '0xa1' | 文件按错误代码页读取，GBK 标点被拆成单字节 |
-| 表达式莫名报错、标识符不存在 | 中文注释或字符串吞掉了后面的代码；先看该行前后的编码 |
-| RC 中文字符串乱码或 RC 报错 | `.rc` 没按实际代码页保存，或缺 `#pragma code_page` |
+| 症状                           | 说明                                                                                       |
+| ------------------------------ | ------------------------------------------------------------------------------------------ |
+| C4819                          | 文件里有当前代码页无法表示的字符；无 BOM UTF-8 + 936 最常见                                |
+| C2001 / C2143                  | 字符串或注释没结束；GBK 双字节字符的第二字节是 `0x5C`（`\`）且位于行尾时，反斜杠会吃掉换行 |
+| C2018 unknown character '0xa1' | 文件按错误代码页读取，GBK 标点被拆成单字节                                                 |
+| 表达式莫名报错、标识符不存在   | 中文注释或字符串吞掉了后面的代码；先看该行前后的编码                                       |
+| RC 中文字符串乱码或 RC 报错    | `.rc` 没按实际代码页保存，或缺 `#pragma code_page`                                         |
 
 GBK 的 `0x5C` 问题最隐蔽：字符显示正常，报错却指到下一行。处理：在该字符后加一个空格，或把文件转成 UTF-8 with BOM。
 
@@ -262,7 +306,7 @@ powershell -NoProfile -Command "$p='oemui.cpp'; Copy-Item $p \"$p.bak\"; $t=[IO.
 | C1853          | 预编译头来自另一版本编译器                                                       | `build -c` 或删除 obj                                              |
 | C2001 / C2143  | GBK 双字节字符的第二字节是 `0x5C`（`\`），出现在行尾注释或字符串尾部，吃掉了换行 | 改写该行、在末尾加空格，或另存为 UTF-8 with BOM                    |
 | C2011          | 两套头文件定义了同名类型（SDK v6.0 与 v7.0、WDK 与 SDK）                         | 统一一套头文件；检查 INCLUDE 顺序                                  |
-| C2018          | 文件按错误代码页读取，GBK 标点被拆成单字节                                        | 按第 6 节判定编码，统一为 GBK 或 UTF-8 with BOM                     |
+| C2018          | 文件按错误代码页读取，GBK 标点被拆成单字节                                       | 按第 6 节判定编码，统一为 GBK 或 UTF-8 with BOM                    |
 | C2065          | `_WIN32_WINNT` 过低；UNICODE 分支；头文件被条件编译屏蔽；C++11 关键字            | 用 `cl /P` 看预处理结果；核对宏与头文件版本；按第 9 节降级语法     |
 | C2220          | 上一条 warning 被 `/WX` 变成了错误                                               | 修上一条 warning，不要先删 `/WX`                                   |
 | C2371          | `bool` 与 `BOOL`、`INT8` 与 `char`、重复 typedef                                 | 找到两处定义，统一类型                                             |
@@ -276,7 +320,7 @@ powershell -NoProfile -Command "$p='oemui.cpp'; Copy-Item $p \"$p.bak\"; $t=[IO.
 | C4505          | `static` 函数未被调用                                                            | 删除；若本应导出，去掉 `static` 并加入导出                         |
 | C4530          | 用了 C++ 异常处理但没开展开语义                                                  | 加 `/EHsc`（WDK 下 `USE_NATIVE_EH=1`）                             |
 | C4706          | `if (p = ...)` 赋值写在条件里                                                    | 改成 `if ((p = ...) != NULL)`                                      |
-| C4819          | 源文件编码与系统代码页不一致（常见 UTF-8 无 BOM + 936）                          | 按第 6 节判定后另存为 UTF-8 with BOM 或 GBK；这是允许改编码的情况   |
+| C4819          | 源文件编码与系统代码页不一致（常见 UTF-8 无 BOM + 936）                          | 按第 6 节判定后另存为 UTF-8 with BOM 或 GBK；这是允许改编码的情况  |
 | C4996          | CRT 函数被标记 deprecated                                                        | 换 `_s` 版本，或对该文件局部 `#pragma warning(disable:4996)`       |
 | C4311 / C4312  | 64 位下把指针塞进 `DWORD` / `UINT`                                               | 改用 `ULONG_PTR`、`SIZE_T`、`DWORD_PTR`；不要强转消警              |
 | RC1015         | 工程引用了 `afxres.h`，但没装 MFC                                                | 改成 `windows.h` 或 `winres.h`                                     |
@@ -379,6 +423,7 @@ VC9 带 TR1（取决于 Feature Pack）：`std::tr1::shared_ptr`、`std::tr1::fu
 - 目标平台：x86 还是 x64
 - 构建方式：WDK build / VS2008 解决方案
 - 使用的是 SDK v6.0 还是 v7.0
+- VS2008、SDK、WDK 的安装路径（非默认值时）
 - 工程文件：`sources`、`makefile`、`.vcproj`、`.sln`
 - 出问题的源文件原文，并说明编码（GBK / UTF-8 with BOM / UTF-16）与换行
 - 是否存在一个已知能编译的基线版本
